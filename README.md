@@ -10,48 +10,63 @@ Blocks use the pre-activation ordering (batch norm, ReLU, convolution) and the n
 
 ## Results
 
-All numbers below come from short runs: 10 or 15 epochs, a constant learning rate, no weight decay and no data augmentation.
+| Run | Epochs | Augmentation, weight decay, cosine schedule | Validation accuracy | Test accuracy |
+|---|---|---|---|---|
+| WRN-16-8, SGD | 100 | Yes | 77.09% | **77.35%** |
+| WRN-16-8, SGD | 15 | No | 57.90% | 58.10% |
 
-**Final model.** WRN-16-8 trained for 15 epochs with SGD (learning rate 0.1, momentum 0.9, batch size 64) reached **56.0% test accuracy**.
+Both runs use SGD with momentum 0.9, learning rate 0.1 and dropout 0.25. The 100-epoch run uses batch size 128, random crops and horizontal flips, weight decay 5e-4 and a cosine learning-rate schedule:
 
-**Grid search** (WRN-16-4, Adam), sorted by validation accuracy:
+```bash
+python train.py --augment --cosine --weight-decay 5e-4 --epochs 100 --batch-size 128
+```
+
+The 15-epoch run reaches 88% training accuracy against 58% validation accuracy: without augmentation the network memorizes the training set long before it generalizes. With augmentation, training and validation accuracy stay close for the first half of training (83% and 66% at epoch 50), and most of the final gain arrives as the cosine schedule lowers the learning rate (75% validation at epoch 75, 77% at epoch 100).
+
+### Hyperparameter experiments
+
+These are short runs on the validation split (WRN-16-4 unless noted, no augmentation, one run per setting). The test set is not used.
+
+**Grid search** (Adam), sorted by validation accuracy:
 
 | Batch size | Epochs | Learning rate | Train accuracy | Validation accuracy |
 |---|---|---|---|---|
-| 64 | 15 | 0.0005 | 90.3% | 54.8% |
-| 64 | 15 | 0.001 | 91.5% | 54.0% |
-| 128 | 15 | 0.001 | 93.0% | 53.5% |
-| 128 | 10 | 0.001 | 67.7% | 53.2% |
-| 64 | 10 | 0.001 | 69.8% | 52.6% |
-| 64 | 10 | 0.0005 | 71.6% | 51.9% |
-| 128 | 15 | 0.0005 | 91.1% | 51.2% |
-| 128 | 10 | 0.0005 | 71.4% | 50.1% |
+| 64 | 15 | 0.001 | 89.8% | 54.6% |
+| 64 | 10 | 0.0005 | 72.7% | 54.3% |
+| 128 | 15 | 0.001 | 91.1% | 54.2% |
+| 64 | 15 | 0.0005 | 92.0% | 53.2% |
+| 64 | 10 | 0.001 | 69.7% | 52.3% |
+| 128 | 10 | 0.001 | 69.8% | 51.0% |
+| 128 | 10 | 0.0005 | 70.8% | 50.0% |
+| 128 | 15 | 0.0005 | 93.0% | 49.2% |
 
-**One-at-a-time comparisons** (10 epochs each): width multiplier 8 beat 2 and 4, and SGD with momentum beat Adam.
+**One-at-a-time comparisons** (10 epochs, batch size 128):
 
-### What the numbers say
+| Setting | Validation accuracy |
+|---|---|
+| Width multiplier 2 / 4 / 8 | 47.2% / 49.5% / 51.5% |
+| Dropout 0.0 / 0.25 | 52.8% / 52.5% |
+| Adam (lr 0.001) / SGD with momentum (lr 0.1) | 50.2% / 51.1% |
 
-The 15-epoch runs reach about 90% training accuracy and 54% validation accuracy. The model memorizes the training set long before it generalizes, which is what you expect without augmentation or weight decay. Published Wide ResNet results on CIFAR-100 are far higher and use both, along with a learning-rate schedule and many more epochs. `train.py` has flags for all three:
+### How much to read into these
 
-```bash
-python train.py --augment --cosine --weight-decay 5e-4 --epochs 100
-```
+Four of the runs above are the same configuration (WRN-16-4, Adam, learning rate 0.001, batch size 128, 10 epochs): one in the grid search, the width-4 run, the dropout-0.0 run and the Adam run. They scored 51.0%, 49.5%, 52.8% and 50.2%, a spread of about 3 points from random initialization and data order alone.
 
-That configuration has not been run yet, so no number is reported for it here.
+So the dropout and optimizer differences, and most of the differences inside the grid search, are within noise. The width trend (wider is better) is consistent in direction but would need repeated runs to confirm. The clear effect in this project is the training recipe: augmentation, weight decay, a schedule and more epochs moved test accuracy from 58% to 77%.
 
-### A correction
+### History
 
-In the original experiments the blocks created a dropout layer but never applied it, so the "dropout 0.0 versus 0.25" comparison trained the same network twice and the 56.0% model had no dropout. The block in `model.py` now applies dropout between its two convolutions. The results above predate that fix, and the dropout comparison should be rerun.
+An earlier version of the block created a dropout layer without applying it. That version scored 56.0% test accuracy in the 15-epoch setting. The code and every number above use the corrected block.
 
 ## Run it
 
 ```bash
 pip install -r requirements.txt
-python train.py            # downloads CIFAR-100 on first run; trains WRN-16-8 and prints test accuracy
+python train.py            # downloads CIFAR-100 on first run; 15-epoch WRN-16-8 baseline
 python experiments.py      # grid search and one-at-a-time comparisons on the validation split
 ```
 
-A GPU is strongly recommended.
+A GPU is strongly recommended. On an RTX 4090 the 100-epoch run takes about 75 minutes.
 
 ## Files
 
